@@ -1,0 +1,2327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pretend.ai — Multimodal persona synthesis</title>
+<meta name="description" content="pretend.ai learns how a person speaks, moves, and expresses emotion from image, video, and audio — then generates a responsive digital persona that behaves like them.">
+<meta name="theme-color" content="#07070c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2307070c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%237c5cff'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%232ee6d6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ============ TOKENS ============ */
+:root{
+  --bg:#07070c;
+  --bg-2:#0b0b13;
+  --surface:rgba(255,255,255,.035);
+  --surface-2:rgba(255,255,255,.055);
+  --border:rgba(255,255,255,.085);
+  --border-hi:rgba(124,92,255,.45);
+  --text:#ececf5;
+  --muted:#9a9ab5;
+  --dim:#6e6e88;
+  --violet:#7c5cff;
+  --cyan:#2ee6d6;
+  --pink:#ff5c9d;
+  --radius:18px;
+  --maxw:1180px;
+  --ease:cubic-bezier(.22,1,.36,1);
+}
+
+/* ============ RESET ============ */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  font-size:16px;
+  line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+img,svg{display:block;max-width:100%}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+ul{list-style:none}
+
+/* ============ BACKGROUND FX ============ */
+.bg-fx{position:fixed;inset:0;z-index:-2;pointer-events:none;overflow:hidden}
+.bg-fx::before{
+  content:'';position:absolute;inset:0;
+  background:
+    radial-gradient(900px 600px at 78% -8%, rgba(124,92,255,.22), transparent 62%),
+    radial-gradient(700px 520px at 8% 12%, rgba(46,230,214,.11), transparent 60%),
+    radial-gradient(800px 700px at 50% 108%, rgba(255,92,157,.09), transparent 65%);
+}
+.bg-grid{
+  position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background-image:
+    linear-gradient(rgba(255,255,255,.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.028) 1px, transparent 1px);
+  background-size:64px 64px;
+  -webkit-mask-image:radial-gradient(ellipse 90% 62% at 50% 0%, #000 20%, transparent 78%);
+  mask-image:radial-gradient(ellipse 90% 62% at 50% 0%, #000 20%, transparent 78%);
+}
+
+/* ============ LAYOUT ============ */
+.container{width:100%;max-width:var(--maxw);margin-inline:auto;padding-inline:24px}
+section{padding:clamp(72px,9vw,116px) 0;position:relative}
+
+/* ============ NAV ============ */
+.nav{
+  position:fixed;top:0;left:0;right:0;z-index:100;
+  transition:background .35s var(--ease), border-color .35s var(--ease), backdrop-filter .35s;
+  border-bottom:1px solid transparent;
+}
+.nav.scrolled{
+  background:rgba(7,7,12,.78);
+  backdrop-filter:blur(18px) saturate(160%);
+  -webkit-backdrop-filter:blur(18px) saturate(160%);
+  border-bottom-color:var(--border);
+}
+.nav-inner{
+  display:flex;align-items:center;justify-content:space-between;
+  height:70px;
+}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.02em;font-size:1.06rem}
+.brand-mark{
+  width:30px;height:30px;border-radius:9px;flex:none;
+  background:linear-gradient(140deg,var(--violet),#4f7dff 55%,var(--cyan));
+  display:grid;place-items:center;
+  box-shadow:0 0 22px rgba(124,92,255,.45);
+}
+.brand-mark span{width:9px;height:9px;border-radius:50%;background:#07070c;opacity:.85}
+.brand em{font-style:normal;color:var(--muted);font-weight:500}
+
+.nav-links{display:flex;align-items:center;gap:30px}
+.nav-links a{
+  font-size:.9rem;color:var(--muted);font-weight:500;
+  transition:color .2s;position:relative;
+}
+.nav-links a:hover,.nav-links a.active{color:var(--text)}
+.nav-links a::after{
+  content:'';position:absolute;left:0;right:0;bottom:-6px;height:1px;
+  background:linear-gradient(90deg,var(--violet),var(--cyan));
+  transform:scaleX(0);transform-origin:left;transition:transform .3s var(--ease);
+}
+.nav-links a:hover::after,.nav-links a.active::after{transform:scaleX(1)}
+
+.nav-cta{display:flex;align-items:center;gap:12px}
+
+/* ============ BUTTONS ============ */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:9px;
+  padding:12px 22px;border-radius:11px;
+  font-size:.9rem;font-weight:600;letter-spacing:-.01em;
+  transition:transform .22s var(--ease), box-shadow .28s var(--ease), background .22s, border-color .22s;
+  white-space:nowrap;
+}
+.btn-primary{
+  background:linear-gradient(135deg,var(--violet),#5b7dff);
+  color:#fff;
+  box-shadow:0 6px 26px -8px rgba(124,92,255,.85), inset 0 1px 0 rgba(255,255,255,.22);
+}
+.btn-primary:hover{transform:translateY(-2px);box-shadow:0 12px 34px -8px rgba(124,92,255,1), inset 0 1px 0 rgba(255,255,255,.28)}
+.btn-ghost{
+  background:var(--surface);border:1px solid var(--border);color:var(--text);
+}
+.btn-ghost:hover{background:var(--surface-2);border-color:rgba(255,255,255,.2);transform:translateY(-2px)}
+.btn-sm{padding:9px 17px;font-size:.84rem;border-radius:9px}
+.btn-lg{padding:15px 28px;font-size:.96rem}
+
+/* ============ MOBILE MENU ============ */
+.burger{display:none;width:40px;height:40px;border-radius:10px;border:1px solid var(--border);background:var(--surface);place-items:center}
+.burger span{display:block;width:17px;height:1.5px;background:var(--text);border-radius:2px;transition:transform .3s var(--ease),opacity .2s}
+.burger span+span{margin-top:4.5px}
+.burger.open span:nth-child(1){transform:translateY(6px) rotate(45deg)}
+.burger.open span:nth-child(2){opacity:0}
+.burger.open span:nth-child(3){transform:translateY(-6px) rotate(-45deg)}
+
+.mobile-panel{
+  display:none;position:fixed;top:70px;left:0;right:0;z-index:99;
+  background:rgba(9,9,16,.97);backdrop-filter:blur(20px);
+  border-bottom:1px solid var(--border);
+  padding:18px 24px 26px;
+  transform:translateY(-12px);opacity:0;pointer-events:none;
+  transition:opacity .28s var(--ease),transform .28s var(--ease);
+}
+.mobile-panel.open{opacity:1;transform:none;pointer-events:auto}
+.mobile-panel a{display:block;padding:13px 0;font-size:1rem;color:var(--muted);border-bottom:1px solid rgba(255,255,255,.05)}
+.mobile-panel a:last-of-type{border-bottom:none}
+.mobile-panel .btn{width:100%;margin-top:14px}
+
+/* ============ HERO ============ */
+.hero{padding-top:150px;padding-bottom:clamp(60px,7vw,90px)}
+.hero-grid{
+  display:grid;grid-template-columns:1.06fr .94fr;
+  gap:clamp(36px,5vw,68px);align-items:center;
+}
+.badge{
+  display:inline-flex;align-items:center;gap:9px;
+  padding:6px 14px 6px 10px;border-radius:100px;
+  background:var(--surface);border:1px solid var(--border);
+  font-size:.78rem;font-weight:500;color:var(--muted);
+  letter-spacing:.01em;margin-bottom:26px;
+}
+.badge .dot{
+  width:7px;height:7px;border-radius:50%;background:var(--cyan);
+  box-shadow:0 0 0 0 rgba(46,230,214,.6);
+  animation:ring 2.2s ease-out infinite;
+}
+@keyframes ring{
+  0%{box-shadow:0 0 0 0 rgba(46,230,214,.55)}
+  70%{box-shadow:0 0 0 8px rgba(46,230,214,0)}
+  100%{box-shadow:0 0 0 0 rgba(46,230,214,0)}
+}
+
+h1{
+  font-size:clamp(2.35rem,5.1vw,3.9rem);
+  line-height:1.04;letter-spacing:-.035em;font-weight:800;
+  margin-bottom:22px;
+}
+h1 .grad{
+  background:linear-gradient(100deg,var(--violet) 0%,#6f8bff 38%,var(--cyan) 78%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.hero-sub{
+  font-size:clamp(1rem,1.35vw,1.12rem);
+  color:var(--muted);max-width:56ch;margin-bottom:34px;line-height:1.68;
+}
+.hero-actions{display:flex;flex-wrap:wrap;gap:13px;margin-bottom:26px}
+.hero-note{
+  display:flex;align-items:center;gap:9px;
+  font-size:.82rem;color:var(--dim);
+}
+.hero-note svg{flex:none;color:var(--cyan)}
+
+/* ---- Hero visual ---- */
+.persona-card{
+  position:relative;border-radius:22px;padding:22px;
+  background:linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02));
+  border:1px solid var(--border);
+  backdrop-filter:blur(12px);
+  box-shadow:0 40px 90px -40px rgba(124,92,255,.6), 0 0 0 1px rgba(255,255,255,.02) inset;
+  overflow:hidden;
+}
+.persona-card::before{
+  content:'';position:absolute;inset:-1px;border-radius:22px;pointer-events:none;
+  background:linear-gradient(140deg, rgba(124,92,255,.5), transparent 42%, transparent 62%, rgba(46,230,214,.35));
+  -webkit-mask:linear-gradient(#000,#000) content-box, linear-gradient(#000,#000);
+  -webkit-mask-composite:xor;mask-composite:exclude;
+  padding:1px;
+}
+.pc-head{
+  display:flex;align-items:center;justify-content:space-between;
+  font-family:'JetBrains Mono',monospace;font-size:.72rem;
+  color:var(--dim);letter-spacing:.06em;text-transform:uppercase;
+  margin-bottom:14px;
+}
+.pc-head .live{display:flex;align-items:center;gap:7px;color:var(--cyan)}
+.pc-head .live i{width:6px;height:6px;border-radius:50%;background:var(--cyan);animation:blink 1.4s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+.mesh-wrap{
+  position:relative;border-radius:14px;overflow:hidden;
+  background:radial-gradient(circle at 50% 42%, rgba(124,92,255,.16), transparent 68%), rgba(0,0,0,.28);
+  border:1px solid rgba(255,255,255,.05);
+  padding:8px;
+}
+.mesh-svg{width:100%;height:auto;max-height:270px;transition:transform .4s var(--ease)}
+.mesh-line{stroke:rgba(124,92,255,.42);stroke-width:1;fill:none}
+.mesh-node{fill:var(--cyan);animation:pulse 2.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.28}50%{opacity:1}}
+
+.wave{
+  display:flex;align-items:center;justify-content:center;gap:3px;
+  height:46px;margin:16px 0 14px;overflow:hidden;
+}
+.wave i{
+  display:block;width:3px;height:100%;border-radius:2px;
+  background:linear-gradient(180deg,var(--cyan),var(--violet));
+  transform-origin:center;animation:wave 1.15s ease-in-out infinite;
+  flex:none;
+}
+@keyframes wave{0%,100%{transform:scaleY(.18)}50%{transform:scaleY(1)}}
+
+.pc-status{
+  font-family:'JetBrains Mono',monospace;font-size:.78rem;
+  color:var(--muted);display:flex;align-items:center;gap:8px;
+  padding:11px 14px;border-radius:10px;
+  background:rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.05);
+  margin-bottom:14px;overflow:hidden;
+}
+.pc-status .prompt{color:var(--violet)}
+.pc-status .cursor{
+  display:inline-block;width:7px;height:14px;background:var(--cyan);
+  animation:blink 1s steps(1) infinite;border-radius:1px;flex:none;
+}
+.pc-chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{
+  font-family:'JetBrains Mono',monospace;font-size:.68rem;
+  letter-spacing:.08em;text-transform:uppercase;
+  padding:6px 11px;border-radius:7px;
+  background:var(--surface);border:1px solid var(--border);color:var(--muted);
+}
+
+/* ============ STATS ============ */
+.stats{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  gap:1px;background:var(--border);
+  border:1px solid var(--border);border-radius:16px;overflow:hidden;
+  margin-top:clamp(48px,6vw,72px);
+}
+.stat{background:var(--bg-2);padding:26px 22px;text-align:center}
+.stat b{
+  display:block;font-size:clamp(1.5rem,2.6vw,2rem);font-weight:800;
+  letter-spacing:-.03em;
+  background:linear-gradient(120deg,#fff,#a99cff);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.stat span{font-size:.8rem;color:var(--dim);letter-spacing:.02em}
+
+/* ============ SECTION HEADERS ============ */
+.sec-head{max-width:660px;margin-bottom:clamp(40px,5vw,58px)}
+.sec-head.center{margin-inline:auto;text-align:center}
+.eyebrow{
+  font-family:'JetBrains Mono',monospace;font-size:.74rem;
+  letter-spacing:.16em;text-transform:uppercase;
+  color:var(--violet);margin-bottom:16px;display:block;
+}
+h2{
+  font-size:clamp(1.75rem,3.4vw,2.6rem);
+  line-height:1.12;letter-spacing:-.03em;font-weight:800;
+  margin-bottom:16px;
+}
+.sec-head p{color:var(--muted);font-size:1.02rem;line-height:1.68}
+
+/* ============ CARDS / GRIDS ============ */
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:20px}
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+
+.card{
+  position:relative;border-radius:var(--radius);padding:28px;
+  background:linear-gradient(180deg, rgba(255,255,255,.048), rgba(255,255,255,.018));
+  border:1px solid var(--border);
+  transition:transform .35s var(--ease), border-color .35s var(--ease), background .35s;
+  overflow:hidden;
+}
+.card::after{
+  content:'';position:absolute;inset:0;border-radius:var(--radius);pointer-events:none;
+  background:radial-gradient(420px circle at var(--mx,50%) var(--my,0%), rgba(124,92,255,.13), transparent 62%);
+  opacity:0;transition:opacity .4s;
+}
+.card:hover{transform:translateY(-5px);border-color:var(--border-hi)}
+.card:hover::after{opacity:1}
+
+.icon{
+  width:44px;height:44px;border-radius:12px;display:grid;place-items:center;
+  background:linear-gradient(140deg, rgba(124,92,255,.22), rgba(46,230,214,.12));
+  border:1px solid rgba(124,92,255,.28);
+  margin-bottom:18px;color:var(--cyan);
+}
+.icon svg{width:21px;height:21px}
+.card h3{font-size:1.05rem;font-weight:650;letter-spacing:-.02em;margin-bottom:9px}
+.card p{font-size:.9rem;color:var(--muted);line-height:1.65}
+
+/* ============ STEPS ============ */
+.step{position:relative;padding-top:34px}
+.step-num{
+  font-family:'JetBrains Mono',monospace;font-size:.76rem;
+  color:var(--violet);letter-spacing:.1em;
+  position:absolute;top:0;left:0;
+}
+.step::before{
+  content:'';position:absolute;top:8px;left:44px;right:0;height:1px;
+  background:linear-gradient(90deg, rgba(124,92,255,.5), transparent);
+}
+.step h3{font-size:1.02rem;font-weight:650;margin-bottom:9px;letter-spacing:-.02em}
+.step p{font-size:.89rem;color:var(--muted);line-height:1.65}
+
+/* ============ MODALITY TABS ============ */
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:22px}
+.tab{
+  text-align:left;padding:18px 20px;border-radius:14px;
+  background:var(--surface);border:1px solid var(--border);
+  transition:all .3s var(--ease);cursor:pointer;
+}
+.tab:hover{border-color:var(--border-hi);transform:translateY(-2px)}
+.tab.active{
+  background:linear-gradient(180deg, rgba(124,92,255,.16), rgba(124,92,255,.04));
+  border-color:rgba(124,92,255,.55);
+  box-shadow:0 8px 30px -12px rgba(124,92,255,.6);
+}
+.tab-tag{
+  display:block;font-family:'JetBrains Mono',monospace;font-size:.68rem;
+  letter-spacing:.1em;text-transform:uppercase;color:var(--violet);margin-bottom:6px;
+}
+.tab-title{display:block;font-size:1rem;font-weight:650;letter-spacing:-.02em}
+.tab-panel{
+  display:none;padding:30px;border-radius:var(--radius);
+  background:linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
+  border:1px solid var(--border);
+  animation:panelIn .4s var(--ease);
+}
+.tab-panel.active{display:block}
+@keyframes panelIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.tab-panel ul li{
+  display:flex;gap:11px;align-items:flex-start;
+  font-size:.92rem;color:var(--muted);padding:10px 0;
+  border-bottom:1px solid rgba(255,255,255,.045);line-height:1.55;
+}
+.tab-panel ul li:last-child{border-bottom:none}
+.tab-panel ul li::before{
+  content:'';flex:none;width:5px;height:5px;border-radius:50%;
+  background:var(--cyan);margin-top:9px;box-shadow:0 0 8px rgba(46,230,214,.7);
+}
+
+/* ============ INTERACTIVE LAB ============ */
+.lab{
+  display:grid;grid-template-columns:220px 1fr 220px;gap:20px;
+  padding:24px;border-radius:22px;
+  background:linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
+  border:1px solid var(--border);
+}
+.lab-personas{display:flex;flex-direction:column;gap:10px}
+.persona-btn{
+  display:flex;align-items:center;gap:12px;
+  padding:12px;border-radius:12px;
+  background:var(--surface);border:1px solid var(--border);
+  text-align:left;transition:all .25s var(--ease);cursor:pointer;
+}
+.persona-btn:hover{border-color:var(--border-hi);transform:translateY(-2px)}
+.persona-btn.active{
+  background:linear-gradient(180deg, rgba(124,92,255,.16), rgba(124,92,255,.04));
+  border-color:rgba(124,92,255,.55);
+}
+.persona-avatar{
+  width:38px;height:38px;border-radius:50%;
+  background:var(--c);display:grid;place-items:center;
+  font-weight:700;color:#07070c;flex:none;font-size:.95rem;
+}
+.persona-info b{display:block;font-size:.92rem;font-weight:650}
+.persona-info em{display:block;font-size:.74rem;color:var(--muted);font-style:normal}
+
+.lab-chat{
+  display:flex;flex-direction:column;min-height:340px;
+  border-radius:14px;background:rgba(0,0,0,.28);
+  border:1px solid rgba(255,255,255,.05);overflow:hidden;
+}
+.lab-messages{
+  flex:1;padding:18px;display:flex;flex-direction:column;gap:12px;
+  overflow-y:auto;max-height:300px;scrollbar-width:thin;
+}
+.lab-messages::-webkit-scrollbar{width:6px}
+.lab-messages::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:3px}
+.lab-msg{display:flex;gap:10px;align-items:flex-start;animation:msgIn .4s var(--ease)}
+@keyframes msgIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.lab-msg-user{flex-direction:row-reverse}
+.lab-avatar{
+  width:28px;height:28px;border-radius:50%;
+  background:var(--c,var(--violet));display:grid;place-items:center;
+  font-size:.72rem;font-weight:700;color:#07070c;flex:none;
+}
+.lab-msg-user .lab-avatar{background:var(--surface-2);color:var(--text)}
+.lab-bubble{
+  padding:10px 14px;border-radius:14px;
+  background:var(--surface);border:1px solid var(--border);
+  font-size:.88rem;line-height:1.55;max-width:80%;
+}
+.lab-msg-user .lab-bubble{
+  background:linear-gradient(135deg, rgba(124,92,255,.25), rgba(124,92,255,.12));
+  border-color:rgba(124,92,255,.35);
+}
+.lab-typing{display:flex;gap:4px;padding:12px 16px}
+.lab-typing i{
+  width:6px;height:6px;border-radius:50%;background:var(--muted);
+  animation:typing 1.2s ease-in-out infinite;
+}
+.lab-typing i:nth-child(2){animation-delay:.15s}
+.lab-typing i:nth-child(3){animation-delay:.3s}
+@keyframes typing{
+  0%,60%,100%{opacity:.3;transform:translateY(0)}
+  30%{opacity:1;transform:translateY(-4px)}
+}
+.lab-input{
+  display:flex;gap:8px;padding:12px;
+  border-top:1px solid var(--border);background:rgba(0,0,0,.2);
+}
+.lab-input input{
+  flex:1;min-width:0;padding:10px 14px;border-radius:10px;
+  background:var(--surface);border:1px solid var(--border);
+  color:var(--text);font:inherit;font-size:.88rem;outline:none;
+  transition:border-color .2s;
+}
+.lab-input input:focus{border-color:var(--border-hi)}
+.lab-input input::placeholder{color:var(--dim)}
+
+.lab-emotions{display:flex;flex-direction:column;gap:18px;padding:8px 4px}
+.lab-slider label{
+  display:flex;justify-content:space-between;
+  font-size:.8rem;color:var(--muted);margin-bottom:8px;font-weight:500;
+}
+.lab-slider label span{
+  font-family:'JetBrains Mono',monospace;color:var(--cyan);font-size:.78rem;
+}
+.lab-slider input[type="range"]{
+  width:100%;height:4px;border-radius:2px;
+  background:var(--surface-2);appearance:none;-webkit-appearance:none;
+  outline:none;cursor:pointer;
+}
+.lab-slider input[type="range"]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:16px;height:16px;border-radius:50%;
+  background:linear-gradient(135deg,var(--violet),var(--cyan));
+  border:2px solid var(--bg);box-shadow:0 0 12px rgba(124,92,255,.6);cursor:pointer;
+}
+.lab-slider input[type="range"]::-moz-range-thumb{
+  width:16px;height:16px;border-radius:50%;
+  background:linear-gradient(135deg,var(--violet),var(--cyan));
+  border:2px solid var(--bg);cursor:pointer;
+}
+
+/* ============ ETHICS ============ */
+.ethics{
+  border-radius:24px;padding:clamp(32px,4.5vw,54px);
+  background:
+    radial-gradient(700px 380px at 88% 0%, rgba(46,230,214,.09), transparent 62%),
+    linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015));
+  border:1px solid rgba(46,230,214,.22);
+  position:relative;overflow:hidden;
+}
+.ethics-grid{display:grid;grid-template-columns:1fr 1fr;gap:clamp(28px,4vw,52px);align-items:start}
+.ethics-item{display:flex;gap:16px;padding:16px 0;border-bottom:1px solid rgba(255,255,255,.055)}
+.ethics-item:last-child{border-bottom:none}
+.ethics-item .num{
+  font-family:'JetBrains Mono',monospace;font-size:.72rem;
+  color:var(--cyan);flex:none;padding-top:3px;letter-spacing:.08em;
+}
+.ethics-item h4{font-size:.97rem;font-weight:650;margin-bottom:6px;letter-spacing:-.015em}
+.ethics-item p{font-size:.87rem;color:var(--muted);line-height:1.62}
+
+/* ============ PRICING ============ */
+.price-card{
+  border-radius:var(--radius);padding:30px;
+  background:linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015));
+  border:1px solid var(--border);
+  display:flex;flex-direction:column;
+  transition:transform .35s var(--ease), border-color .35s;
+}
+.price-card:hover{transform:translateY(-5px);border-color:var(--border-hi)}
+.price-card.featured{
+  border-color:rgba(124,92,255,.55);
+  background:
+    radial-gradient(500px 300px at 50% 0%, rgba(124,92,255,.16), transparent 68%),
+    linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
+  box-shadow:0 30px 70px -34px rgba(124,92,255,.75);
+}
+.price-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.price-name{font-size:.95rem;font-weight:650;letter-spacing:-.01em}
+.price-flag{
+  font-family:'JetBrains Mono',monospace;font-size:.64rem;
+  letter-spacing:.1em;text-transform:uppercase;
+  padding:4px 9px;border-radius:5px;
+  background:rgba(124,92,255,.2);border:1px solid rgba(124,92,255,.4);color:#c0b2ff;
+}
+.price-amount{display:flex;align-items:baseline;gap:6px;margin:14px 0 6px}
+.price-amount b{font-size:2.1rem;font-weight:800;letter-spacing:-.04em}
+.price-amount span{font-size:.82rem;color:var(--dim)}
+.price-desc{font-size:.85rem;color:var(--muted);margin-bottom:22px;line-height:1.6}
+.price-card ul{margin-bottom:26px;flex:1}
+.price-card ul li{
+  display:flex;gap:10px;align-items:flex-start;
+  font-size:.86rem;color:var(--muted);padding:7px 0;line-height:1.55;
+}
+.price-card ul li svg{flex:none;width:15px;height:15px;color:var(--cyan);margin-top:3px}
+.price-card .btn{width:100%}
+
+/* ============ FAQ ============ */
+.faq{max-width:820px;margin-inline:auto}
+details{border-bottom:1px solid var(--border);padding:20px 0}
+details summary{
+  cursor:pointer;list-style:none;
+  display:flex;align-items:center;justify-content:space-between;gap:20px;
+  font-size:1rem;font-weight:600;letter-spacing:-.015em;
+  transition:color .2s;
+}
+details summary::-webkit-details-marker{display:none}
+details summary:hover{color:#c3b8ff}
+details summary .plus{
+  flex:none;width:22px;height:22px;border-radius:6px;
+  border:1px solid var(--border);display:grid;place-items:center;
+  transition:transform .3s var(--ease), border-color .3s, background .3s;
+  position:relative;
+}
+details summary .plus::before,details summary .plus::after{
+  content:'';position:absolute;background:var(--muted);border-radius:2px;
+  transition:opacity .25s, background .25s;
+}
+details summary .plus::before{width:9px;height:1.5px}
+details summary .plus::after{width:1.5px;height:9px}
+details[open] summary .plus{transform:rotate(90deg);border-color:var(--border-hi);background:rgba(124,92,255,.14)}
+details[open] summary .plus::after{opacity:0}
+details[open] summary .plus::before{background:var(--violet)}
+details p{
+  font-size:.9rem;color:var(--muted);line-height:1.7;
+  padding-top:14px;max-width:72ch;
+}
+
+/* ============ CTA BAND ============ */
+.cta-band{
+  border-radius:24px;padding:clamp(40px,6vw,68px);
+  text-align:center;position:relative;overflow:hidden;
+  background:
+    radial-gradient(600px 320px at 50% 0%, rgba(124,92,255,.28), transparent 68%),
+    linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.015));
+  border:1px solid rgba(124,92,255,.28);
+}
+.cta-band h2{margin-bottom:16px}
+.cta-band p{color:var(--muted);max-width:52ch;margin:0 auto 32px;font-size:1.02rem}
+.cta-actions{display:flex;gap:13px;justify-content:center;flex-wrap:wrap}
+
+/* ============ FOOTER ============ */
+footer{border-top:1px solid var(--border);padding:56px 0 34px;margin-top:20px}
+.foot-grid{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;gap:40px;margin-bottom:44px}
+.foot-brand p{font-size:.87rem;color:var(--muted);max-width:34ch;margin-top:14px;line-height:1.65}
+.foot-col h5{
+  font-size:.76rem;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--dim);margin-bottom:16px;font-weight:600;
+}
+.foot-col a{display:block;font-size:.88rem;color:var(--muted);padding:6px 0;transition:color .2s}
+.foot-col a:hover{color:var(--text)}
+.foot-bottom{
+  display:flex;justify-content:space-between;align-items:center;gap:20px;
+  padding-top:26px;border-top:1px solid var(--border);
+  font-size:.82rem;color:var(--dim);flex-wrap:wrap;
+}
+.foot-bottom .legal{display:flex;gap:22px;flex-wrap:wrap}
+
+/* ============ MODAL ============ */
+.modal{
+  position:fixed;inset:0;z-index:200;
+  display:grid;place-items:center;padding:24px;
+  opacity:0;pointer-events:none;transition:opacity .3s var(--ease);
+}
+.modal.open{opacity:1;pointer-events:auto}
+.modal-backdrop{
+  position:absolute;inset:0;background:rgba(0,0,0,.72);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+}
+.modal-content{
+  position:relative;width:100%;max-width:480px;
+  padding:32px;border-radius:20px;
+  background:var(--bg-2);border:1px solid var(--border);
+  box-shadow:0 40px 100px -20px rgba(0,0,0,.8);
+  transform:translateY(20px) scale(.97);
+  transition:transform .35s var(--ease);
+  max-height:90vh;overflow-y:auto;
+}
+.modal.open .modal-content{transform:none}
+.modal-close{
+  position:absolute;top:16px;right:16px;
+  width:32px;height:32px;border-radius:8px;
+  display:grid;place-items:center;
+  background:var(--surface);border:1px solid var(--border);
+  color:var(--muted);font-size:1.2rem;line-height:1;
+  transition:all .2s;
+}
+.modal-close:hover{color:var(--text);border-color:var(--border-hi)}
+.modal-content h3{font-size:1.3rem;font-weight:700;letter-spacing:-.02em;margin-bottom:8px}
+.modal-content > p{font-size:.88rem;color:var(--muted);margin-bottom:22px;line-height:1.6}
+.modal-content form{display:flex;flex-direction:column;gap:12px}
+.modal-content input,.modal-content select,.modal-content textarea{
+  width:100%;padding:12px 14px;border-radius:10px;
+  background:var(--surface);border:1px solid var(--border);
+  color:var(--text);font:inherit;font-size:.9rem;outline:none;
+  transition:border-color .2s;font-family:inherit;
+}
+.modal-content input:focus,.modal-content select:focus,.modal-content textarea:focus{
+  border-color:var(--border-hi);
+}
+.modal-content input::placeholder,.modal-content textarea::placeholder{color:var(--dim)}
+.modal-content select{cursor:pointer}
+.modal-content textarea{resize:vertical;min-height:80px}
+.modal-content .btn{margin-top:6px}
+
+/* ============ TOAST ============ */
+.toast{
+  position:fixed;bottom:24px;left:50%;transform:translate(-50%,20px);
+  z-index:300;padding:14px 22px;border-radius:12px;
+  background:var(--bg-2);border:1px solid rgba(46,230,214,.4);
+  color:var(--text);font-size:.88rem;font-weight:500;
+  box-shadow:0 20px 50px -12px rgba(0,0,0,.8);
+  opacity:0;pointer-events:none;
+  transition:opacity .3s var(--ease), transform .3s var(--ease);
+  display:flex;align-items:center;gap:10px;
+  max-width:calc(100vw - 32px);
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast svg{color:var(--cyan);flex:none}
+
+/* ============ BACK TO TOP ============ */
+.back-top{
+  position:fixed;bottom:24px;right:24px;z-index:90;
+  width:44px;height:44px;border-radius:12px;
+  background:var(--surface-2);border:1px solid var(--border);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  display:grid;place-items:center;color:var(--muted);
+  opacity:0;pointer-events:none;transform:translateY(10px);
+  transition:opacity .3s var(--ease), transform .3s var(--ease), color .2s, border-color .2s;
+}
+.back-top.show{opacity:1;pointer-events:auto;transform:none}
+.back-top:hover{color:var(--text);border-color:var(--border-hi)}
+
+/* ============ REVEAL ============ */
+.reveal{opacity:0;transform:translateY(26px);transition:opacity .8s var(--ease), transform .8s var(--ease);transition-delay:var(--d,0ms)}
+.reveal.in{opacity:1;transform:none}
+
+/* ============================================================
+   RESPONSIVE — TABLET (≤980px)
+   ============================================================ */
+@media (max-width:980px){
+  .hero-grid{grid-template-columns:1fr;gap:48px}
+  .hero{padding-top:120px}
+  .grid-3,.grid-4{grid-template-columns:repeat(2,1fr)}
+  .ethics-grid{grid-template-columns:1fr}
+  .foot-grid{grid-template-columns:1fr 1fr;gap:32px}
+  .stats{grid-template-columns:repeat(2,1fr)}
+
+  /* Lab: stack vertically, personas become a 3-col grid */
+  .lab{grid-template-columns:1fr;gap:16px}
+    .lab-personas{
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:10px;
+  }
+  .persona-btn{
+    flex-direction:column;
+    align-items:flex-start;
+    padding:14px;
+    gap:10px;
+  }
+  .persona-info b{font-size:.86rem}
+  .persona-info em{font-size:.7rem}
+
+  /* Lab: emotions become a horizontal row */
+  .lab-emotions{
+    flex-direction:row;
+    flex-wrap:wrap;
+    gap:16px;
+    padding:4px;
+  }
+  .lab-slider{flex:1 1 140px;min-width:0}
+
+  /* Lab: chat stays usable but shorter */
+  .lab-chat{min-height:300px}
+  .lab-messages{max-height:260px}
+}
+
+/* ============================================================
+   RESPONSIVE — MOBILE NAV (≤820px)
+   ============================================================ */
+@media (max-width:820px){
+  .nav-links{display:none}
+  .nav-cta .btn-ghost{display:none}
+  .burger{display:grid}
+  .mobile-panel{display:block}
+
+  /* Modality tabs: stack vertically, tighter */
+  .tabs{grid-template-columns:1fr;gap:8px}
+  .tab{padding:14px 16px}
+  .tab-title{font-size:.94rem}
+
+  /* CTA band buttons full-width */
+  .cta-actions{flex-direction:column;align-items:stretch}
+  .cta-actions .btn{width:100%}
+}
+
+/* ============================================================
+   RESPONSIVE — SMALL MOBILE (≤640px)
+   ============================================================ */
+@media (max-width:640px){
+  .container{padding-inline:18px}
+
+  /* Everything single-column */
+  .grid-3,.grid-2,.grid-4{grid-template-columns:1fr}
+  .foot-grid{grid-template-columns:1fr;gap:28px}
+
+  /* Hero */
+  .hero{padding-top:110px}
+  .hero-actions{flex-direction:column;align-items:stretch}
+  .hero-actions .btn{width:100%}
+  .badge{font-size:.72rem;padding:5px 12px 5px 9px}
+  h1{font-size:clamp(2rem,8vw,2.6rem)}
+  .hero-sub{font-size:.95rem;margin-bottom:28px}
+
+  /* Persona card */
+  .persona-card{padding:16px}
+  .pc-head{font-size:.66rem}
+  .mesh-svg{max-height:200px}
+  .wave{height:36px;gap:2px}
+  .wave i{width:2px}
+  .pc-status{font-size:.72rem;padding:9px 12px}
+  .pc-chips{gap:6px}
+  .chip{font-size:.62rem;padding:5px 9px}
+
+  /* Stats */
+  .stats{grid-template-columns:1fr 1fr;margin-top:40px}
+  .stat{padding:18px 12px}
+  .stat b{font-size:1.4rem}
+  .stat span{font-size:.72rem}
+
+  /* Section headers */
+  h2{font-size:clamp(1.5rem,6vw,1.9rem)}
+  .sec-head p{font-size:.94rem}
+
+  /* Cards */
+  .card,.price-card,.tab-panel{padding:20px}
+  .card h3{font-size:1rem}
+  .card p{font-size:.86rem}
+
+  /* Steps */
+  .step{padding-top:30px}
+  .step::before{display:none}
+  .step h3{font-size:.96rem}
+  .step p{font-size:.85rem}
+
+  /* Modality tabs */
+  .tab{padding:12px 14px}
+  .tab-tag{font-size:.62rem;margin-bottom:4px}
+  .tab-title{font-size:.9rem}
+  .tab-panel ul li{font-size:.86rem;padding:9px 0}
+
+  /* Lab */
+  .lab{padding:14px;gap:14px;border-radius:18px}
+  .lab-personas{
+    grid-template-columns:1fr;
+    gap:8px;
+  }
+  .persona-btn{
+    flex-direction:row;
+    align-items:center;
+    padding:10px 12px;
+    gap:10px;
+  }
+  .persona-avatar{width:32px;height:32px;font-size:.82rem}
+  .persona-info b{font-size:.88rem}
+  .persona-info em{font-size:.7rem}
+
+  .lab-chat{min-height:280px;border-radius:12px}
+  .lab-messages{padding:14px;max-height:240px;gap:10px}
+  .lab-bubble{font-size:.84rem;padding:9px 12px;max-width:88%}
+  .lab-avatar{width:24px;height:24px;font-size:.66rem}
+  .lab-input{padding:10px;gap:6px}
+  .lab-input input{padding:9px 12px;font-size:.84rem}
+  .lab-input .btn{padding:9px 14px;font-size:.8rem}
+
+  .lab-emotions{
+    flex-direction:column;
+    gap:14px;
+    padding:4px 2px;
+  }
+  .lab-slider{flex:1 1 auto;width:100%}
+  .lab-slider label{font-size:.78rem;margin-bottom:6px}
+  .lab-slider label span{font-size:.74rem}
+
+  /* Ethics */
+  .ethics{padding:24px 20px;border-radius:20px}
+  .ethics-item{padding:14px 0;gap:12px}
+  .ethics-item .num{font-size:.68rem}
+  .ethics-item h4{font-size:.92rem}
+  .ethics-item p{font-size:.82rem}
+
+  /* Pricing */
+  .price-amount b{font-size:1.8rem}
+  .price-card ul li{font-size:.82rem}
+  .price-card .btn{padding:11px 18px;font-size:.86rem}
+
+  /* FAQ */
+  details{padding:16px 0}
+  details summary{font-size:.94rem;gap:14px}
+  details p{font-size:.86rem;padding-top:12px}
+
+  /* CTA band */
+  .cta-band{padding:32px 22px;border-radius:20px}
+  .cta-band p{font-size:.94rem;margin-bottom:24px}
+
+  /* Footer */
+  footer{padding:40px 0 28px}
+  .foot-grid{gap:26px;margin-bottom:32px}
+  .foot-brand p{font-size:.84rem}
+  .foot-col h5{font-size:.72rem;margin-bottom:12px}
+  .foot-col a{font-size:.84rem;padding:5px 0}
+  .foot-bottom{
+    flex-direction:column;
+    align-items:flex-start;
+    gap:14px;
+    font-size:.78rem;
+  }
+  .foot-bottom .legal{gap:16px}
+
+  /* Modal */
+  .modal{padding:16px}
+  .modal-content{padding:24px 20px;border-radius:16px}
+  .modal-content h3{font-size:1.15rem}
+  .modal-content > p{font-size:.84rem;margin-bottom:18px}
+  .modal-content input,.modal-content select,.modal-content textarea{
+    padding:11px 12px;font-size:.86rem;
+  }
+
+  /* Toast */
+  .toast{bottom:16px;padding:12px 18px;font-size:.84rem}
+
+  /* Back to top */
+  .back-top{bottom:16px;right:16px;width:40px;height:40px}
+}
+
+/* ============================================================
+   RESPONSIVE — VERY SMALL (≤420px)
+   ============================================================ */
+@media (max-width:420px){
+  .container{padding-inline:14px}
+
+  /* Nav */
+  .nav-inner{height:62px}
+  .brand{font-size:.98rem;gap:8px}
+  .brand-mark{width:26px;height:26px;border-radius:8px}
+  .brand-mark span{width:8px;height:8px}
+  .nav-cta{gap:8px}
+  .nav-cta .btn-sm{padding:8px 13px;font-size:.78rem}
+  .burger{width:36px;height:36px}
+  .mobile-panel{top:62px;padding:14px 18px 22px}
+
+  /* Hero */
+  .hero{padding-top:96px}
+  h1{font-size:1.9rem;letter-spacing:-.03em}
+  .hero-sub{font-size:.9rem}
+  .badge{font-size:.68rem}
+  .hero-note{font-size:.76rem;flex-wrap:wrap}
+
+  /* Persona card */
+  .persona-card{padding:14px;border-radius:18px}
+  .pc-head{font-size:.6rem;letter-spacing:.04em}
+  .mesh-svg{max-height:170px}
+  .wave{height:30px}
+  .pc-status{font-size:.68rem;padding:8px 10px;gap:6px}
+  .chip{font-size:.58rem;padding:4px 8px}
+
+  /* Stats */
+  .stats{border-radius:14px}
+  .stat{padding:16px 10px}
+  .stat b{font-size:1.25rem}
+  .stat span{font-size:.68rem}
+
+  /* Section headers */
+  h2{font-size:1.4rem}
+  .eyebrow{font-size:.68rem;margin-bottom:12px}
+  .sec-head p{font-size:.88rem}
+
+  /* Cards */
+  .card,.price-card,.tab-panel{padding:16px;border-radius:14px}
+  .card h3{font-size:.94rem}
+  .card p{font-size:.82rem}
+
+  /* Lab */
+  .lab{padding:12px;border-radius:16px}
+  .lab-chat{min-height:240px}
+  .lab-messages{padding:12px;max-height:200px}
+  .lab-bubble{font-size:.8rem;padding:8px 11px}
+  .lab-input{padding:8px}
+  .lab-input input{padding:8px 10px;font-size:.8rem}
+  .lab-input .btn{padding:8px 12px;font-size:.76rem}
+
+  /* Ethics */
+  .ethics{padding:20px 16px}
+  .ethics-item h4{font-size:.88rem}
+  .ethics-item p{font-size:.78rem}
+
+  /* Pricing */
+  .price-amount b{font-size:1.6rem}
+  .price-desc{font-size:.8rem}
+  .price-card ul li{font-size:.78rem}
+
+  /* FAQ */
+  details summary{font-size:.88rem}
+  details p{font-size:.82rem}
+
+  /* CTA band */
+  .cta-band{padding:26px 18px}
+  .cta-band h2{font-size:1.35rem}
+  .cta-band p{font-size:.88rem}
+
+  /* Footer */
+  .foot-brand p{font-size:.8rem}
+  .foot-col a{font-size:.8rem}
+
+  /* Modal */
+  .modal-content{padding:20px 16px}
+  .modal-content h3{font-size:1.05rem}
+
+  /* Toast */
+  .toast{padding:10px 14px;font-size:.78rem;gap:8px}
+  .toast svg{width:14px;height:14px}
+}
+
+/* ============================================================
+   RESPONSIVE — LANDSCAPE PHONE (short viewport)
+   ============================================================ */
+@media (max-height:520px) and (orientation:landscape){
+  .hero{padding-top:90px;padding-bottom:40px}
+  .lab-chat{min-height:220px}
+  .lab-messages{max-height:160px}
+  .modal-content{max-height:95vh;padding:20px}
+}
+
+/* ============================================================
+   REDUCED MOTION
+   ============================================================ */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+  html{scroll-behavior:auto}
+  .reveal{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+
+<div class="bg-fx"></div>
+<div class="bg-grid"></div>
+
+<!-- ================= NAV ================= -->
+<header class="nav" id="nav">
+  <div class="container nav-inner">
+    <a href="#" class="brand" aria-label="pretend.ai home">
+      <span class="brand-mark"><span></span></span>
+      pretend<em>.ai</em>
+    </a>
+
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#technology">Technology</a>
+      <a href="#how">How it works</a>
+      <a href="#modalities">Modalities</a>
+      <a href="#lab">Try it</a>
+      <a href="#usecases">Use cases</a>
+      <a href="#ethics">Ethics</a>
+      <a href="#pricing">Pricing</a>
+    </nav>
+
+    <div class="nav-cta">
+      <a href="#pricing" class="btn btn-ghost btn-sm">Sign in</a>
+      <button class="btn btn-primary btn-sm" data-open-modal>Request access</button>
+      <button class="burger" id="burger" aria-label="Toggle menu" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="mobile-panel" id="mobilePanel">
+  <a href="#technology">Technology</a>
+  <a href="#how">How it works</a>
+  <a href="#modalities">Modalities</a>
+  <a href="#lab">Try it</a>
+  <a href="#usecases">Use cases</a>
+  <a href="#ethics">Ethics</a>
+  <a href="#pricing">Pricing</a>
+  <button class="btn btn-primary" data-open-modal>Request access</button>
+</div>
+
+<main>
+
+<!-- ================= HERO ================= -->
+<section class="hero">
+  <div class="container hero-grid">
+
+    <div class="hero-copy">
+      <div class="badge reveal">
+        <span class="dot"></span>
+        Multimodal persona synthesis
+      </div>
+
+      <h1 class="reveal" style="--d:60ms">
+        AI that learns a person —<br>
+        then <span class="grad">performs them.</span>
+      </h1>
+
+      <p class="hero-sub reveal" style="--d:120ms">
+        pretend.ai analyzes image, video, and audio to model how someone speaks,
+        moves, and expresses emotion — then generates a responsive digital persona
+        that behaves like them, in real time.
+      </p>
+
+      <div class="hero-actions reveal" style="--d:180ms">
+        <button class="btn btn-primary btn-lg" data-open-modal>
+          Request early access
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+        <a href="#lab" class="btn btn-ghost btn-lg">Try the demo</a>
+      </div>
+
+      <p class="hero-note reveal" style="--d:240ms">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+        Consent-verified · Watermarked · Authorized use only
+      </p>
+    </div>
+
+    <!-- Persona visual -->
+    <div class="persona-card reveal" style="--d:140ms" id="personaCard">
+      <div class="pc-head">
+        <span>persona_01 / synthesis</span>
+        <span class="live"><i></i>live</span>
+      </div>
+
+      <div class="mesh-wrap">
+        <svg class="mesh-svg" id="mesh" viewBox="0 0 200 240" role="img" aria-label="Animated facial mesh representing persona modeling"></svg>
+      </div>
+
+      <div class="wave" id="wave" aria-hidden="true"></div>
+
+      <div class="pc-status">
+        <span class="prompt">&gt;</span>
+        <span id="typewriter"></span><span class="cursor"></span>
+      </div>
+
+      <div class="pc-chips">
+        <span class="chip">Image</span>
+        <span class="chip">Video</span>
+        <span class="chip">Audio</span>
+        <span class="chip">Emotion</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Stats -->
+  <div class="container">
+    <div class="stats reveal">
+      <div class="stat"><b data-count="3">0</b><span>Input modalities</span></div>
+      <div class="stat"><b data-count="200" data-prefix="&lt;" data-suffix="ms">0</b><span>Response latency</span></div>
+      <div class="stat"><b data-count="40" data-suffix="+">0</b><span>Emotion dimensions</span></div>
+      <div class="stat"><b data-count="99.2" data-suffix="%" data-decimals="1">0</b><span>Voice similarity</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= HOW IT WORKS ================= -->
+<section id="how">
+  <div class="container">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Pipeline</span>
+      <h2>From raw media to a living persona</h2>
+      <p>Four stages. Every one of them consent-gated, logged, and reversible.</p>
+    </div>
+
+    <div class="grid-4">
+      <div class="step reveal" style="--d:0ms">
+        <span class="step-num">01</span>
+        <h3>Capture</h3>
+        <p>Upload images, video, and audio of the consenting subject. As little as a few minutes of clean footage is enough to begin.</p>
+      </div>
+      <div class="step reveal" style="--d:90ms">
+        <span class="step-num">02</span>
+        <h3>Analyze</h3>
+        <p>Our models extract facial geometry, vocal timbre, prosody, gesture cadence, and micro-expression patterns across every frame.</p>
+      </div>
+      <div class="step reveal" style="--d:180ms">
+        <span class="step-num">03</span>
+        <h3>Model</h3>
+        <p>Signals are fused into a unified persona representation — one identity that ties voice, face, motion, and emotional range together.</p>
+      </div>
+      <div class="step reveal" style="--d:270ms">
+        <span class="step-num">04</span>
+        <h3>Perform</h3>
+        <p>Drive the persona with text, voice, or video input. It responds in character, with matching tone, timing, and expression.</p>
+      </div>
+    </div>
+  </div></
+section>
+
+<!-- ================= TECHNOLOGY / CAPABILITIES ================= -->
+<section id="technology">
+  <div class="container">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Capabilities</span>
+      <h2>Not a voice filter. A whole character.</h2>
+      <p>Most tools clone one channel. pretend.ai models the person — how they sound, how they look when they mean it, and how they react.</p>
+    </div>
+
+    <div class="grid-3">
+
+      <article class="card reveal" style="--d:0ms">
+        <div class="icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>
+        </div>
+        <h3>Voice synthesis</h3>
+        <p>Timbre, breath, pitch contour, and pacing learned from the subject's own speech — including the imperfections that make it sound human.</p>
+      </article>
+
+      <article class="card reveal" style="--d:70ms">
+        <div class="icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></svg>
+        </div>
+        <h3>Facial animation</h3>
+        <p>Lip-sync, gaze, blink rate, and micro-expressions generated frame-accurately from the learned facial geometry of the subject.</p>
+      </article>
+
+      <article class="card reveal" style="--d:140ms">
+        <div class="icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1L12 21l7.7-7.6 1.1-1a5.5 5.5 0 0 0 0-7.8z"/></svg>
+        </div>
+        <h3>Emotion modeling</h3>
+        <p>Over 40 emotional dimensions mapped from voice, face, and language cues — so the persona reacts, not just recites.</p>
+      </article>
+
+      <article class="card reveal" style="--d:0ms">
+        <div class="icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        </div>
+        <h3>Speech style</h3>
+        <p>Vocabulary, rhythm, filler words, humor, and sentence length — the verbal fingerprint that makes a reply unmistakably theirs.</p>
+      </article>
+
+      <article class="card reveal" style="--d:70ms">
+        <div class="icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </div>
+        <h3>Gesture & posture</h3>
+        <p>Body language, head pose, and hand motion learned from video — the physical layer that separates a puppet from a presence.</p>
+      </article>
+
+      <article class="card reveal" style="--d:140ms">
+        <div class="icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.9 2.9M16.2 16.2l2.9 2.9M2 12h4M18 12h4M4.9 19.1l2.9-2.9M16.2 7.8l2.9-2.9"/></svg>
+        </div>
+        <h3>Conversational memory</h3>
+        <p>Persistent context and persona-consistent recall, so long conversations stay in character instead of drifting.</p>
+      </article>
+
+    </div>
+  </div>
+</section>
+
+<!-- ================= MODALITIES (TABS) ================= -->
+<section id="modalities">
+  <div class="container">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Modalities</span>
+      <h2>What we read from each input</h2>
+      <p>Every modality contributes a different layer of identity. Click a tab to see what we extract.</p>
+    </div>
+
+    <div class="reveal">
+      <div class="tabs" role="tablist">
+        <button class="tab active" role="tab" aria-selected="true" data-tab="image">
+          <span class="tab-tag">Image</span>
+          <span class="tab-title">Face & appearance</span>
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="video">
+          <span class="tab-tag">Video</span>
+          <span class="tab-title">Motion & behavior</span>
+        </button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="audio">
+          <span class="tab-tag">Audio</span>
+          <span class="tab-title">Voice & speech</span>
+        </button>
+      </div>
+
+      <div class="tab-panels">
+        <div class="tab-panel active" data-panel="image">
+          <ul>
+            <li>Facial geometry and landmark topology</li>
+            <li>Skin tone, lighting response, and texture</li>
+            <li>Resting expression and micro-expression set</li>
+            <li>Age, hair, and identity-consistent detail</li>
+          </ul>
+        </div>
+        <div class="tab-panel" data-panel="video">
+          <ul>
+            <li>Gesture library and hand-motion cadence</li>
+            <li>Blink rate, gaze direction, and head pose</li>
+            <li>Posture, weight shift, and idle movement</li>
+            <li>Timing between speech and expression</li>
+          </ul>
+        </div>
+        <div class="tab-panel" data-panel="audio">
+          <ul>
+            <li>Timbre, resonance, and vocal range</li>
+            <li>Prosody, stress, and pacing</li>
+            <li>Accent, dialect, and pronunciation quirks</li>
+            <li>Breath patterns and emotional delivery</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= INTERACTIVE LAB ================= -->
+<section id="lab">
+  <div class="container">
+    <div class="sec-head center reveal">
+      <span class="eyebrow">Interactive demo</span>
+      <h2>Try a persona</h2>
+      <p>Pick a persona, type a message, adjust the emotional mix, and watch the response change.</p>
+    </div>
+
+    <div class="lab reveal">
+      <div class="lab-personas" role="tablist" aria-label="Persona selector">
+        <button class="persona-btn active" data-persona="aria" role="tab" aria-selected="true">
+          <span class="persona-avatar" style="--c:#ff5c9d">A</span>
+          <span class="persona-info">
+            <b>Aria</b>
+            <em>Warm storyteller</em>
+          </span>
+        </button>
+        <button class="persona-btn" data-persona="kai" role="tab" aria-selected="false">
+          <span class="persona-avatar" style="--c:#2ee6d6">K</span>
+          <span class="persona-info">
+            <b>Kai</b>
+            <em>Analytical strategist</em>
+          </span>
+        </button>
+        <button class="persona-btn" data-persona="nova" role="tab" aria-selected="false">
+          <span class="persona-avatar" style="--c:#7c5cff">N</span>
+          <span class="persona-info">
+            <b>Nova</b>
+            <em>Playful creative</em>
+          </span>
+        </button>
+      </div>
+
+      <div class="lab-chat">
+        <div class="lab-messages" id="labMessages" aria-live="polite"></div>
+        <form class="lab-input" id="labForm">
+          <input type="text" id="labInput" placeholder="Type a message..." autocomplete="off" maxlength="200" aria-label="Message">
+          <button type="submit" class="btn btn-primary btn-sm">Send</button>
+        </form>
+      </div>
+
+      <div class="lab-emotions">
+        <div class="lab-slider">
+          <label for="warmth">Warmth <span id="warmthVal">60</span></label>
+          <input type="range" id="warmth" min="0" max="100" value="60">
+        </div>
+        <div class="lab-slider">
+          <label for="energy">Energy <span id="energyVal">60</span></label>
+          <input type="range" id="energy" min="0" max="100" value="60">
+        </div>
+        <div class="lab-slider">
+          <label for="formality">Formality <span id="formalityVal">40</span></label>
+          <input type="range" id="formality" min="0" max="100" value="40">
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= USE CASES ================= -->
+<section id="usecases">
+  <div class="container">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Use cases</span>
+      <h2>Built for authorized, creative work</h2>
+      <p>From interactive entertainment to accessibility — every deployment runs through a consent and provenance layer.</p>
+    </div>
+
+    <div class="grid-3">
+      <article class="card reveal" style="--d:0ms">
+        <h3>Entertainment & media</h3>
+        <p>Bring characters to life in film, series, and interactive stories — with the performer's consent and credit.</p>
+      </article>
+      <article class="card reveal" style="--d:60ms">
+        <h3>Games & NPCs</h3>
+        <p>Populate worlds with characters that react emotionally and remember players, instead of looping canned lines.</p>
+      </article>
+      <article class="card reveal" style="--d:120ms">
+        <h3>Accessibility</h3>
+        <p>Voice banking for people who are losing their speech — preserving how they sound for the people who know them.</p>
+      </article>
+      <article class="card reveal" style="--d:0ms">
+        <h3>Education & training</h3>
+        <p>Simulated conversations with historical figures, instructors, or role-play partners for practice and study.</p>
+      </article>
+      <article class="card reveal" style="--d:60ms">
+        <h3>Customer experience</h3>
+        <p>Brand personas with a consistent voice and manner, deployed across support, onboarding, and content.</p>
+      </article>
+      <article class="card reveal" style="--d:120ms">
+        <h3>Research & prototyping</h3>
+        <p>Test how people respond to a persona before a single frame is shot or a single actor is cast.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ETHICS ================= -->
+<section id="ethics">
+  <div class="container">
+    <div class="ethics reveal">
+      <div class="ethics-grid">
+
+        <div>
+          <span class="eyebrow">Responsible by design</span>
+          <h2>Impersonation is powerful.<br>It shouldn't be unaccountable.</h2>
+          <p style="color:var(--muted);font-size:1rem;line-height:1.7;margin-bottom:8px">
+            pretend.ai exists for consented, credited, and disclosed work. The safeguards
+            aren't a policy page — they're enforced in the pipeline itself.
+          </p>
+          <p style="color:var(--dim);font-size:.88rem;line-height:1.65">
+            We do not model public figures without verified authorization, and we do not
+            ship tools designed to deceive.
+          </p>
+        </div>
+
+        <div>
+          <div class="ethics-item">
+            <span class="num">01</span>
+            <div>
+              <h4>Consent by default</h4>
+              <p>Every persona requires a verified consent record from the person being modeled. No record, no model — no exceptions.</p>
+            </div>
+          </div>
+          <div class="ethics-item">
+            <span class="num">02</span>
+            <div>
+              <h4>Provenance on every output</h4>
+              <p>All generated media carries C2PA content credentials and an imperceptible watermark that survives re-encoding.</p>
+            </div>
+          </div>
+          <div class="ethics-item">
+            <span class="num">03</span>
+            <div>
+              <h4>Public figures blocked</h4>
+              <p>Identity matching against a public-figure registry blocks unauthorized impersonation before generation begins.</p>
+            </div>
+          </div>
+          <div class="ethics-item">
+            <span class="num">04</span>
+            <div>
+              <h4>Full audit trail</h4>
+              <p>Every generation is logged, attributable, and reviewable. Consent can be revoked at any time, and revocation is immediate.</p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= PRICING ================= -->
+<section id="pricing">
+  <div class="container">
+    <div class="sec-head center reveal">
+      <span class="eyebrow">Pricing</span>
+      <h2>Start small. Scale when it works.</h2>
+      <p>All plans include consent verification, watermarking, and provenance credentials.</p>
+    </div>
+
+    <div class="grid-3">
+
+      <div class="price-card reveal" style="--d:0ms">
+        <div class="price-top"><span class="price-name">Starter</span></div>
+        <div class="price-amount"><b>$49</b><span>/ month</span></div>
+        <p class="price-desc">For creators exploring persona synthesis on a single project.</p>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>1 active persona</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>30 min of source media</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Standard voice + face model</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>720p render output</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Watermarked exports</li>
+        </ul>
+        <button class="btn btn-ghost" data-open-modal>Get started</button>
+      </div>
+
+      <div class="price-card featured reveal" style="--d:80ms">
+        <div class="price-top">
+          <span class="price-name">Studio</span>
+          <span class="price-flag">Most popular</span>
+        </div>
+        <div class="price-amount"><b>$499</b><span>/ month</span></div>
+        <p class="price-desc">For teams producing persona-driven content at volume.</p>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>5 active personas</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>10 hours of source media</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Custom emotion tuning</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>4K render + real-time API</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Priority rendering queue</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Team workspace & audit log</li>
+        </ul>
+        <button class="btn btn-primary" data-open-modal>Start free trial</button>
+      </div>
+
+      <div class="price-card reveal" style="--d:160ms">
+        <div class="price-top"><span class="price-name">Enterprise</span></div>
+        <div class="price-amount"><b>Custom</b></div>
+        <p class="price-desc">For studios, platforms, and organizations with dedicated infrastructure needs.</p>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Unlimited personas</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Private model deployment</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>On-prem or VPC hosting</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Custom consent workflows</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Dedicated support & SLA</li>
+        </ul>
+        <button class="btn btn-ghost" data-open-modal>Talk to sales</button>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ================= FAQ ================= -->
+<section id="faq">
+  <div class="container">
+    <div class="sec-head center reveal">
+      <span class="eyebrow">FAQ</span>
+      <h2>Questions, answered</h2>
+    </div>
+
+    <div class="faq">
+
+      <details class="reveal" open>
+        <summary>
+          How much source material do you need to build a persona?
+          <span class="plus" aria-hidden="true"></span>
+        </summary>
+        <p>
+          A usable baseline needs roughly 3–5 minutes of clean audio and a few minutes of
+          well-lit video. More material improves fidelity — especially emotional range and
+          gesture variety — but the model is designed to produce a coherent persona from
+          limited, imperfect footage.
+        </p>
+      </details>
+
+      <details class="reveal">
+        <summary>
+          Can pretend.ai clone anyone I want?
+          <span class="plus" aria-hidden="true"></span>
+        </summary>
+        <p>
+          No. Every persona requires a verified consent record from the person being modeled,
+          and identity matching against a public-figure registry blocks unauthorized
+          impersonation before generation starts. If consent can't be verified, the pipeline
+          stops.
+        </p>
+      </details>
+
+      <details class="reveal">
+        <summary>
+          What happens if someone revokes consent?
+          <span class="plus" aria-hidden="true"></span>
+        </summary>
+        <p>
+          Revocation is immediate. The persona is disabled, the underlying model artifacts are
+          purged from active storage, and any previously generated media is flagged in the
+          audit log. We can also issue takedown notices for distributed copies.
+        </p>
+      </details>
+
+      <details class="reveal">
+        <summary>
+          Is the output watermarked?
+          <span class="plus" aria-hidden="true"></span>
+        </summary>
+        <p>
+          Yes — every generated asset carries C2PA content credentials plus an imperceptible
+          watermark that survives re-encoding, cropping, and compression. Provenance travels
+          with the file.
+        </p>
+      </details>
+
+      <details class="reveal">
+        <summary>
+          Can I run it in real time?
+          <span class="plus" aria-hidden="true"></span>
+        </summary>
+        <p>
+          Yes. Studio and Enterprise plans include a real-time API with sub-200ms response
+          latency for voice and facial animation, suitable for live avatars, interactive
+          installations, and conversational agents.
+        </p>
+      </details>
+
+      <details class="reveal">
+        <summary>
+          Where is my data stored?
+          <span class="plus" aria-hidden="true"></span>
+        </summary>
+        <p>
+          Source media and model artifacts are encrypted at rest and in transit. Enterprise
+          customers can choose VPC or on-prem deployment so no data leaves their
+          infrastructure. We never train shared models on customer data.
+        </p>
+      </details>
+
+    </div>
+  </div>
+</section>
+
+<!-- ================= CTA ================= -->
+<section id="access">
+  <div class="container">
+    <div class="cta-band reveal">
+      <span class="eyebrow">Early access</span>
+      <h2>Bring a character to life.</h2>
+      <p>
+        We're onboarding a limited number of studios, creators, and research partners.
+        Tell us what you're building and we'll get you set up.
+      </p>
+      <div class="cta-actions">
+        <button class="btn btn-primary btn-lg" data-open-modal>
+          Request access
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+        <a href="mailto:hello@pretend-ai.online" class="btn btn-ghost btn-lg">Book a demo</a>
+      </div>
+    </div>
+  </div></
+section>
+
+</main>
+
+<!-- ================= FOOTER ================= -->
+<footer>
+  <div class="container">
+    <div class="foot-grid">
+
+      <div class="foot-brand">
+        <a href="#" class="brand" aria-label="pretend.ai home">
+          <span class="brand-mark"><span></span></span>
+          pretend<em>.ai</em>
+        </a>
+        <p>
+          Multimodal persona synthesis — modeling how a person speaks, moves, and expresses
+          emotion, with consent enforced at every step.
+        </p>
+      </div>
+
+      <div class="foot-col">
+        <h5>Product</h5>
+        <a href="#technology">Capabilities</a>
+        <a href="#how">How it works</a>
+        <a href="#modalities">Modalities</a>
+        <a href="#lab">Try it</a>
+        <a href="#pricing">Pricing</a>
+      </div>
+
+      <div class="foot-col">
+        <h5>Company</h5>
+        <a href="#usecases">Use cases</a>
+        <a href="#ethics">Ethics & safety</a>
+        <a href="#access">Contact</a>
+        <a href="#faq">FAQ</a>
+      </div>
+
+      <div class="foot-col">
+        <h5>Legal</h5>
+        <a href="#">Privacy policy</a>
+        <a href="#">Terms of service</a>
+        <a href="#">Consent policy</a>
+        <a href="#">Content credentials</a>
+      </div>
+
+    </div>
+
+    <div class="foot-bottom">
+      <span>© 2025 pretend-ai.online — All rights reserved.</span>
+      <div class="legal">
+        <a href="#">Privacy</a>
+        <a href="#">Terms</a>
+        <a href="#">Security</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<!-- ================= MODAL ================= -->
+<div class="modal" id="accessModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-backdrop" data-close-modal></div>
+  <div class="modal-content">
+    <button class="modal-close" data-close-modal aria-label="Close">×</button>
+    <h3 id="modalTitle">Request access</h3>
+    <p>Tell us what you're building and we'll get back to you within two business days.</p>
+    <form id="accessForm" novalidate>
+      <input type="text" name="name" placeholder="Your name" required>
+      <input type="email" name="email" placeholder="Work email" required>
+      <select name="usecase" required>
+        <option value="">What are you building?</option>
+        <option>Entertainment & media</option>
+        <option>Games & NPCs</option>
+        <option>Accessibility</option>
+        <option>Education & training</option>
+        <option>Customer experience</option>
+        <option>Research & prototyping</option>
+        <option>Other</option>
+      </select>
+      <textarea name="details" placeholder="Anything else we should know?"></textarea>
+      <button type="submit" class="btn btn-primary">Send request</button>
+    </form>
+  </div>
+</div>
+
+<!-- ================= TOAST ================= -->
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+  <span id="toastMsg"></span>
+</div>
+
+<!-- ================= BACK TO TOP ================= -->
+<button class="back-top" id="backTop" aria-label="Back to top">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+</button>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     NAV — scroll state + active link highlighting
+     ========================================================= */
+  const nav = document.getElementById('nav');
+  const navLinks = document.querySelectorAll('.nav-links a');
+  const sections = document.querySelectorAll('section[id]');
+
+  const onScroll = () => {
+    nav.classList.toggle('scrolled', window.scrollY > 12);
+
+    const y = window.scrollY + 120;
+    let current = '';
+    sections.forEach(s => { if (s.offsetTop <= y) current = s.id; });
+    navLinks.forEach(a => {
+      a.classList.toggle('active', a.getAttribute('href') === '#' + current);
+    });
+
+    document.getElementById('backTop').classList.toggle('show', window.scrollY > 600);
+  };
+  onScroll();
+  window.addEventListener('scroll', onScroll, { passive: true });
+
+  /* =========================================================
+     MOBILE MENU
+     ========================================================= */
+  const burger = document.getElementById('burger');
+  const panel = document.getElementById('mobilePanel');
+  const closeMenu = () => {
+    burger.classList.remove('open');
+    panel.classList.remove('open');
+    burger.setAttribute('aria-expanded', 'false');
+  };
+  burger.addEventListener('click', () => {
+    const open = burger.classList.toggle('open');
+    panel.classList.toggle('open', open);
+    burger.setAttribute('aria-expanded', String(open));
+  });
+  panel.querySelectorAll('a').forEach(a => a.addEventListener('click', closeMenu));
+  window.addEventListener('resize', () => { if (window.innerWidth > 820) closeMenu(); });
+
+  /* =========================================================
+     REVEAL ON SCROLL
+     ========================================================= */
+  const revealEls = document.querySelectorAll('.reveal');
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' });
+    revealEls.forEach(el => io.observe(el));
+  } else {
+    revealEls.forEach(el => el.classList.add('in'));
+  }
+
+  /* =========================================================
+     ANIMATED COUNTERS
+     ========================================================= */
+  const counters = document.querySelectorAll('[data-count]');
+  const animateCounter = (el) => {
+    const target = parseFloat(el.dataset.count);
+    const prefix = el.dataset.prefix || '';
+    const suffix = el.dataset.suffix || '';
+    const decimals = parseInt(el.dataset.decimals || '0', 10);
+    const duration = 1500;
+    const start = performance.now();
+    const tick = (now) => {
+      const t = Math.min((now - start) / duration, 1);
+      const eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = prefix + (target * eased).toFixed(decimals) + suffix;
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  };
+  if ('IntersectionObserver' in window) {
+    const cio = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          animateCounter(entry.target);
+          cio.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.5 });
+    counters.forEach(c => cio.observe(c));
+  } else {
+    counters.forEach(animateCounter);
+  }
+
+  /* =========================================================
+     CARD CURSOR GLOW
+     ========================================================= */
+  document.querySelectorAll('.card').forEach(card => {
+    card.addEventListener('pointermove', (e) => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100) + '%');
+      card.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100) + '%');
+    });
+  });
+
+  /* =========================================================
+     WAVEFORM BARS
+     ========================================================= */
+  const wave = document.getElementById('wave');
+  if (wave) {
+    // Fewer bars on narrow screens so they fit without overflow
+    const BARS = window.innerWidth < 480 ? 24 : (window.innerWidth < 640 ? 32 : 42);
+    for (let i = 0; i < BARS; i++) {
+      const bar = document.createElement('i');
+      const center = Math.abs(i - (BARS - 1) / 2) / ((BARS - 1) / 2);
+      const dur = 0.75 + Math.random() * 0.9;
+      const delay = (center * 0.5 + Math.random() * 0.35).toFixed(2);
+      bar.style.animationDuration = dur.toFixed(2) + 's';
+      bar.style.animationDelay = delay + 's';
+      bar.style.opacity = (0.35 + (1 - center) * 0.65).toFixed(2);
+      wave.appendChild(bar);
+    }
+  }
+
+  /* =========================================================
+     FACIAL MESH (procedural) + parallax
+     ========================================================= */
+  const mesh = document.getElementById('mesh');
+  if (mesh) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const CX = 100;
+    const rows = 11, cols = 9;
+    const pts = [];
+    for (let r = 0; r < rows; r++) {
+      const v = r / (rows - 1);
+      const y = 26 + v * 168;
+      const profile = Math.sin(Math.PI * (0.14 + v * 0.78));
+      const halfW = 18 + profile * 54;
+      const row = [];
+      for (let c = 0; c < cols; c++) {
+        const u = c / (cols - 1);
+        const x = CX + (u - 0.5) * 2 * halfW;
+        const bow = Math.cos((u - 0.5) * Math.PI) * 7 * (0.4 + v * 0.6);
+        row.push({ x, y: y - bow });
+      }
+      pts.push(row);
+    }
+
+    const gLines = document.createElementNS(NS, 'g');
+    const drawLine = (a, b) => {
+      const l = document.createElementNS(NS, 'line');
+      l.setAttribute('x1', a.x.toFixed(1));
+      l.setAttribute('y1', a.y.toFixed(1));
+      l.setAttribute('x2', b.x.toFixed(1));
+      l.setAttribute('y2', b.y.toFixed(1));
+      l.setAttribute('class', 'mesh-line');
+      gLines.appendChild(l);
+    };
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (c < cols - 1) drawLine(pts[r][c], pts[r][c + 1]);
+        if (r < rows - 1) drawLine(pts[r][c], pts[r + 1][c]);
+      }
+    }
+    mesh.appendChild(gLines);
+
+    const gNodes = document.createElementNS(NS, 'g');
+    for (let r = 0; r < rows; r += 2) {
+      for (let c = 0; c < cols; c += 2) {
+        const p = pts[r][c];
+        const circle = document.createElementNS(NS, 'circle');
+        circle.setAttribute('cx', p.x.toFixed(1));
+        circle.setAttribute('cy', p.y.toFixed(1));
+        circle.setAttribute('r', (1.1 + Math.random() * 0.9).toFixed(2));
+        circle.setAttribute('class', 'mesh-node');
+        circle.style.animationDelay = (Math.random() * 2.6).toFixed(2) + 's';
+        gNodes.appendChild(circle);
+      }
+    }
+    mesh.appendChild(gNodes);
+
+    const scan = document.createElementNS(NS, 'rect');
+    scan.setAttribute('x', '0');
+    scan.setAttribute('y', '0');
+    scan.setAttribute('width', '200');
+    scan.setAttribute('height', '2');
+    scan.setAttribute('fill', 'rgba(46,230,214,.55)');
+    scan.setAttribute('filter', 'blur(1px)');
+    mesh.appendChild(scan);
+
+    let scanY = 20, dir = 1;
+    const animateScan = () => {
+      scanY += dir * 1.6;
+      if (scanY > 200) { scanY = 200; dir = -1; }
+      if (scanY < 20) { scanY = 20; dir = 1; }
+      scan.setAttribute('y', scanY.toFixed(1));
+      requestAnimationFrame(animateScan);
+    };
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      animateScan();
+    } else {
+      scan.setAttribute('y', '110');
+    }
+
+    // Parallax only on devices with a fine pointer (skip on touch)
+    const card = document.getElementById('personaCard');
+    if (card && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      card.addEventListener('pointermove', (e) => {
+        const r = card.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width - 0.5;
+        const y = (e.clientY - r.top) / r.height - 0.5;
+        mesh.style.transform = `translate(${x * 8}px, ${y * 8}px)`;
+      });
+      card.addEventListener('pointerleave', () => { mesh.style.transform = ''; });
+    }
+  }
+
+  /* =========================================================
+     TYPEWRITER STATUS LINE
+     ========================================================= */
+  const tw = document.getElementById('typewriter');
+  if (tw) {
+    const lines = [
+      'analyzing facial geometry…',
+      'extracting vocal timbre…',
+      'mapping 42 emotion dimensions…',
+      'persona_01 ready — speaking as subject'
+    ];
+    let li = 0, ci = 0, deleting = false;
+    const tick = () => {
+      const text = lines[li];
+      if (!deleting) {
+        ci++;
+        tw.textContent = text.slice(0, ci);
+        if (ci === text.length) {
+          deleting = true;
+          return setTimeout(tick, 1700);
+        }
+        return setTimeout(tick, 34 + Math.random() * 40);
+      } else {
+        ci--;
+        tw.textContent = text.slice(0, ci);
+        if (ci === 0) {
+          deleting = false;
+          li = (li + 1) % lines.length;
+          return setTimeout(tick, 320);
+        }
+        return setTimeout(tick, 16);
+      }
+    };
+    setTimeout(tick, 700);
+  }
+
+  /* =========================================================
+     MODALITY TABS
+     ========================================================= */
+  const tabs = document.querySelectorAll('.tab');
+  const panels = document.querySelectorAll('.tab-panel');
+  tabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      const id = tab.dataset.tab;
+      tabs.forEach(t => {
+        const active = t === tab;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', String(active));
+      });
+      panels.forEach(p => {
+        p.classList.toggle('active', p.dataset.panel === id);
+      });
+    });
+  });
+
+  /* =========================================================
+     INTERACTIVE PERSONA LAB
+     ========================================================= */
+  const personaData = {
+    aria: {
+      name: 'Aria',
+      letter: 'A',
+      color: '#ff5c9d',
+      greeting: [
+        "Hey there — I'm Aria. I love a good story. What's on your mind?",
+        "Oh, hello! Pull up a chair. I've been waiting to hear from you.",
+        "Hi! I'm so glad you're here. Tell me something interesting."
+      ],
+      question: [
+        "That's a great question. Let me think about it for a moment...",
+        "Hmm, I've wondered about that too. Here's what I think...",
+        "Oh, I love questions like that. They open doors."
+      ],
+      statement: [
+        "I hear you. That reminds me of a story...",
+        "Mm, yes. There's something true in that.",
+        "Oh, that's lovely. Say more."
+      ]
+    },
+    kai: {
+      name: 'Kai',
+      letter: 'K',
+      color: '#2ee6d6',
+      greeting: [
+        "Kai here. Ready when you are.",
+        "Hello. Let's get to it.",
+        "Hi. What are we working on?"
+      ],
+      question: [
+        "Good question. Let me break it down.",
+        "Here's my read on that.",
+        "Let's look at the data."
+      ],
+      statement: [
+        "Noted. Here's what I'd consider.",
+        "Understood. Let me add some context.",
+        "Interesting. Let's explore that."
+      ]
+    },
+    nova: {
+      name: 'Nova',
+      letter: 'N',
+      color: '#7c5cff',
+      greeting: [
+        "Heyyy! Nova here. What's the vibe?",
+        "Oh hi! I was just thinking about something fun.",
+        "Hey! Let's make something weird."
+      ],
+      question: [
+        "Ooh, good one! Let me riff on that.",
+        "Hmm, wild question. I like it.",
+        "Okay okay, here's my take."
+      ],
+      statement: [
+        "Love that energy!",
+        "Ooh, that sparks something.",
+        "Yes! And then what?"
+      ]
+    }
+  };
+
+  const labMessages = document.getElementById('labMessages');
+  const labForm = document.getElementById('labForm');
+  const labInput = document.getElementById('labInput');
+  const warmthEl = document.getElementById('warmth');
+  const energyEl = document.getElementById('energy');
+  const formalityEl = document.getElementById('formality');
+  const warmthVal = document.getElementById('warmthVal');
+  const energyVal = document.getElementById('energyVal');
+  const formalityVal = document.getElementById('formalityVal');
+
+  let currentPersona = 'aria';
+
+  const getEmotions = () => ({
+    warmth: parseInt(warmthEl.value, 10),
+    energy: parseInt(energyEl.value, 10),
+    formality: parseInt(formalityEl.value, 10)
+  });
+
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+  const generateResponse = (personaKey, message) => {
+    const p = personaData[personaKey];
+    const { warmth, energy, formality } = getEmotions();
+    const lower = message.toLowerCase().trim();
+
+    const isGreeting = /^(hi|hello|hey|yo|sup|good (morning|evening|afternoon)|howdy|hiya)\b/i.test(lower);
+    const isQuestion = /\?$/.test(lower) ||
+      /^(what|why|how|when|where|who|can|do|does|is|are|will|would|should|could|may)\b/i.test(lower);
+
+    let pool;
+    if (isGreeting) pool = p.greeting;
+    else if (isQuestion) pool = p.question;
+    else pool = p.statement;
+
+    let base = pick(pool);
+
+    const prefixPool = warmth > 66
+      ? ['Oh, ', 'Aww, ', 'Hmm, ', '']
+      : ['', '', ''];
+
+    const suffixPool = energy > 66
+      ? ['!', '!!', ' — let\'s go!', '!']
+      : energy < 33
+        ? ['.', '.', '…', '.']
+        : ['.', '!', '.', ''];
+
+    const formal = formality > 66;
+    const casual = formality < 33;
+
+    if (formal) {
+      base = base
+        .replace(/\bhey\b/gi, 'hello')
+        .replace(/\bhi\b/gi, 'hello')
+        .replace(/\bwhat's\b/gi, 'what is')
+        .replace(/\bI'm\b/g, 'I am')
+        .replace(/\bI've\b/g, 'I have')
+        .replace(/\bdon't\b/gi, 'do not')
+        .replace(/\bcan't\b/gi, 'cannot')
+        .replace(/\bwon't\b/gi, 'will not')
+        .replace(/\bthat's\b/gi, 'that is')
+        .replace(/\bthere's\b/gi, 'there is')
+        .replace(/\bhere's\b/gi, 'here is')
+        .replace(/\blet's\b/gi, 'let us')
+        .replace(/\bwe're\b/gi, 'we are')
+        .replace(/\bthey're\b/gi, 'they are')
+        .replace(/\byou're\b/gi, 'you are')
+        .replace(/\bit's\b/gi, 'it is');
+    } else if (casual) {
+      base = base
+        .replace(/\bhello\b/gi, 'hey')
+        .replace(/\bdo not\b/gi, "don't")
+        .replace(/\bcannot\b/gi, "can't")
+        .replace(/\bI am\b/g, "I'm")
+        .replace(/\bthat is\b/gi, "that's")
+        .replace(/\bit is\b/gi, "it's")
+        .replace(/\bwhat is\b/gi, "what's");
+    }
+
+    const prefix = pick(prefixPool);
+    let suffix = pick(suffixPool);
+
+    if (base.endsWith('!') || base.endsWith('?') || base.endsWith('.') || base.endsWith('…')) {
+      base = base.slice(0, -1);
+    }
+
+    let response = prefix + base + suffix;
+    response = response.charAt(0).toUpperCase() + response.slice(1);
+
+    if (/\b(sad|happy|angry|excited|tired|bored|nervous|scared|anxious)\b/i.test(lower)) {
+      const emotion = lower.match(/\b(sad|happy|angry|excited|tired|bored|nervous|scared|anxious)\b/i)[1].toLowerCase();
+      const emotionResponses = {
+        sad: "I hear that. Take your time — I'm here.",
+        happy: "That's wonderful to hear!",
+        angry: "That sounds frustrating. Let's talk it through.",
+        excited: "I love that energy!",
+        tired: "Sounds like you need a rest. Be kind to yourself.",
+        bored: "Let's find something to spark your interest.",
+        nervous: "That's completely understandable. One step at a time.",
+        scared: "That's a lot to carry. You're not alone.",
+        anxious: "Take a breath. We can work through it together."
+      };
+      response = emotionResponses[emotion];
+      if (energy > 66) response += '!';
+      else if (energy < 33) response += '.';
+    }
+
+    return response;
+  };
+
+  const addMessage = (role, text, personaKey) => {
+    const p = personaData[personaKey];
+    const msg = document.createElement('div');
+    msg.className = 'lab-msg' + (role === 'user' ? ' lab-msg-user' : '');
+
+    const avatar = document.createElement('div');
+    avatar.className = 'lab-avatar';
+    avatar.style.setProperty('--c', role === 'user' ? 'var(--surface-2)' : p.color);
+    avatar.textContent = role === 'user' ? 'You' : p.letter;
+    if (role === 'user') avatar.style.color = 'var(--text)';
+
+    const bubble = document.createElement('div');
+    bubble.className = 'lab-bubble';
+    bubble.textContent = text;
+
+    msg.appendChild(avatar);
+    msg.appendChild(bubble);
+    labMessages.appendChild(msg);
+    labMessages.scrollTop = labMessages.scrollHeight;
+  };
+
+  const showTyping = (personaKey) => {
+    const p = personaData[personaKey];
+    const msg = document.createElement('div');
+    msg.className = 'lab-msg';
+    msg.id = 'typingIndicator';
+
+    const avatar = document.createElement('div');
+    avatar.className = 'lab-avatar';
+    avatar.style.setProperty('--c', p.color);
+    avatar.textContent = p.letter;
+
+    const bubble = document.createElement('div');
+    bubble.className = 'lab-bubble';
+    bubble.innerHTML = '<div class="lab-typing"><i></i><i></i><i></i></div>';
+
+    msg.appendChild(avatar);
+    msg.appendChild(bubble);
+    labMessages.appendChild(msg);
+    labMessages.scrollTop = labMessages.scrollHeight;
+  };
+
+  const removeTyping = () => {
+    const t = document.getElementById('typingIndicator');
+    if (t) t.remove();
+  };
+
+  const resetLab = () => {
+    labMessages.innerHTML = '';
+    const p = personaData[currentPersona];
+    addMessage('persona', pick(p.greeting), currentPersona);
+  };
+
+  document.querySelectorAll('.persona-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.persona-btn').forEach(b => {
+        b.classList.remove('active');
+        b.setAttribute('aria-selected', 'false');
+      });
+      btn.classList.add('active');
+      btn.setAttribute('aria-selected', 'true');
+      currentPersona = btn.dataset.persona;
+      resetLab();
+    });
+  });
+
+  const updateSlider = (el, valEl) => {
+    valEl.textContent = el.value;
+    const pct = el.value;
+    el.style.background = `linear-gradient(90deg, var(--violet) 0%, var(--cyan) ${pct}%, var(--surface-2) ${pct}%)`;
+  };
+  [warmthEl, energyEl, formalityEl].forEach(el => {
+    const valEl = document.getElementById(el.id + 'Val');
+    updateSlider(el, valEl);
+    el.addEventListener('input', () => updateSlider(el, valEl));
+  });
+
+  labForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = labInput.value.trim();
+    if (!text) return;
+
+    addMessage('user', text, currentPersona);
+    labInput.value = '';
+
+    showTyping(currentPersona);
+
+    const delay = 700 + Math.random() * 600;
+    setTimeout(() => {
+      removeTyping();
+      const response = generateResponse(currentPersona, text);
+      addMessage('persona', response, currentPersona);
+    }, delay);
+  });
+
+  if (labMessages) resetLab();
+
+  /* =========================================================
+     MODAL
+     ========================================================= */
+  const modal = document.getElementById('accessModal');
+  const openModal = () => {
+    modal.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    const firstInput = modal.querySelector('input');
+    if (firstInput) setTimeout(() => firstInput.focus(), 100);
+  };
+  const closeModal = () => {
+    modal.classList.remove('open');
+    document.body.style.overflow = '';
+  };
+
+  document.querySelectorAll('[data-open-modal]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      closeMenu();
+      openModal();
+    });
+  });
+  document.querySelectorAll('[data-close-modal]').forEach(el => {
+    el.addEventListener('click', closeModal);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal.classList.contains('open')) closeModal();
+  });
+
+  /* =========================================================
+     TOAST
+     ========================================================= */
+  const toast = document.getElementById('toast');
+  const toastMsg = document.getElementById('toastMsg');
+  let toastTimer;
+  const showToast = (msg) => {
+    toastMsg.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 3200);
+  };
+
+  /* =========================================================
+     ACCESS FORM
+     ========================================================= */
+  const accessForm = document.getElementById('accessForm');
+  if (accessForm) {
+    accessForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = accessForm.name.value.trim();
+      const email = accessForm.email.value.trim();
+      const usecase = accessForm.usecase.value;
+
+      if (!name) {
+        showToast('Please enter your name.');
+        accessForm.name.focus();
+        return;
+      }
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        showToast('Please enter a valid email address.');
+        accessForm.email.focus();
+        return;
+      }
+      if (!usecase) {
+        showToast("Please select what you're building.");
+        accessForm.usecase.focus();
+        return;
+      }
+
+      const submitBtn = accessForm.querySelector('button[type="submit"]');
+      const originalText = submitBtn.textContent;
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Sending…';
+
+      setTimeout(() => {
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalText;
+        accessForm.reset();
+        closeModal();
+        showToast(`Thanks, ${name.split(' ')[0]} — we'll be in touch soon.`);
+      }, 900);
+    });
+  }
+
+  /* =========================================================
+     BACK TO TOP
+     ========================================================= */
+  document.getElementById('backTop').addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  /* =========================================================
+     SMOOTH ANCHOR SCROLL
+     ========================================================= */
+  document.querySelectorAll('a[href^="#"]').forEach(link => {
+    link.addEventListener('click', (e) => {
+      const id = link.getAttribute('href');
+      if (id === '#' || id.length < 2) return;
+      const target = document.querySelector(id);
+      if (!target) return;
+      e.preventDefault();
+      const top = target.getBoundingClientRect().top + window.scrollY - 84;
+      window.scrollTo({ top, behavior: 'smooth' });
+    });
+  });
+
+})();
+</script></body>
+</html>
